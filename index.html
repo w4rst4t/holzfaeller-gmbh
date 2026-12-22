@@ -24,6 +24,8 @@ body{background:#2d4a22;color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-se
 #mini{position:fixed;left:12px;bottom:14px;width:238px;height:66px;border-radius:10px;border:2px solid rgba(18,24,15,.85);z-index:3;cursor:pointer;background:#24391b}
 #mini.big{left:50%;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(94vw,1100px);height:auto;aspect-ratio:3.6;z-index:8}
 @media(max-width:600px){#mini{width:173px;height:48px;bottom:66px}}
+#egoBtn{position:fixed;right:12px;bottom:62px;z-index:20;background:rgba(18,24,15,.84);color:#f3f0e2}
+#cross{display:none;position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 2px rgba(0,0,0,.35);pointer-events:none;z-index:4}body.ego #cross{display:block}body.ego #chatBtn{bottom:110px}
 #viewBtn{position:fixed;right:76px;bottom:14px;z-index:20;background:rgba(18,24,15,.84);color:#f3f0e2}
 .seg{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.seg button{flex:1;background:var(--soft);color:var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
 .mk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));gap:8px;margin-top:8px}
@@ -126,6 +128,8 @@ body.pad button:focus,body.pad input:focus{outline:4px solid #ffd23a;outline-off
 <canvas id="mini" aria-label="Karte (antippen zum Vergrößern)"></canvas>
 <button id="sndBtn" aria-label="Ton-Einstellungen">Ton</button>
 <button id="viewBtn" aria-label="Ansicht wechseln">3D</button>
+<button id="egoBtn" aria-label="Ego-Perspektive">Ego (V)</button>
+<div id="cross"></div>
 <button id="tpBtn" aria-label="Teleporter">Teleport (T)</button>
 
 <div class="overlay" id="mill"><div class="panel" role="dialog" aria-label="Sägewerk">
@@ -671,8 +675,9 @@ function setTarget(e){let w,best=null,bd=1e9;
  else{w=toWorld(e);for(const t of trees)if(t.state===0){const T=TYPES[t.t];const d=Math.hypot(w.x-t.x,w.y-(t.y-T.crown*.6));if(d<T.crown&&d<bd){bd=d;best=t}}}
  if(best){const T=TYPES[best.t],dx=P.x-best.x,dy=P.y-best.y,d=Math.hypot(dx,dy)||1;target={x:best.x+dx/d*(T.trunk+14),y:best.y+dy/d*(T.trunk+14)}}
  else target={x:clamp(w.x,12,WW-12),y:clamp(w.y,12,WH-12)}}
-cv.addEventListener('pointerdown',e=>{if(blocked()||PTR.size>=2)return;pressing=true;setTarget(e);try{cv.setPointerCapture(e.pointerId)}catch(_){} });
-cv.addEventListener('pointermove',e=>{if(pressing&&PTR.size<2)setTarget(e)});
+cv.addEventListener('pointerdown',e=>{if(blocked()||PTR.size>=2)return;if(G.ego&&view==='3d'){if(e.pointerType==='mouse'){if(document.pointerLockElement!==cv)try{cv.requestPointerLock()}catch(_){}return}egoDrag={x:e.clientX,y:e.clientY,t:performance.now(),m:0};return}pressing=true;setTarget(e);try{cv.setPointerCapture(e.pointerId)}catch(_){} });
+cv.addEventListener('pointermove',e=>{if(egoDrag&&G.ego){const dx=e.clientX-egoDrag.x,dy=e.clientY-egoDrag.y;egoDrag.m+=Math.abs(dx)+Math.abs(dy);egoDrag.x=e.clientX;egoDrag.y=e.clientY;G.yaw+=dx*.006;G.pitch=clamp(G.pitch-dy*.005,-1.2,1);return}if(pressing&&PTR.size<2)setTarget(e)});
+cv.addEventListener('pointerup',e=>{if(egoDrag){if(egoDrag.m<12&&performance.now()-egoDrag.t<400)setTarget(e);egoDrag=null}});
 addEventListener('pointerup',()=>pressing=false);
 
 /* ---------- Spielschleife ---------- */
@@ -681,6 +686,7 @@ function update(dt){
  W.time+=dt;
  if(P.stun>0)P.stun-=dt;
  let mx=clamp((keys.r?1:0)-(keys.l?1:0)+GP.ax,-1,1),my=clamp((keys.d?1:0)-(keys.u?1:0)+GP.ay,-1,1);
+ if(G.ego&&view==='3d'&&(mx||my)){const f=-my,sd=mx,c=Math.cos(G.yaw),sn=Math.sin(G.yaw);mx=c*f-sn*sd;my=sn*f+c*sd}
  if(mx||my)target=null;
  else if(target){const dx=target.x-P.x,dy=target.y-P.y,d=Math.hypot(dx,dy);if(d<5)target=null;else{mx=dx/d;my=dy/d}}
  const len=Math.hypot(mx,my),moving=len>0&&P.stun<=0;P.mv=moving?1:0;
@@ -920,7 +926,7 @@ function hud(){$('#chatBtn').style.display=T&&!$('#lobby').classList.contains('o
 
 /* ---------- 3D-Ansicht (Three.js, wird erst bei Bedarf geladen) ---------- */
 const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js',KVIEW='holzfaeller-ansicht';
-let view='2d';const G={ready:false,loading:false,dist:520};
+let view='2d';const G={ready:false,loading:false,dist:520,ego:false,yaw:0,pitch:-.08};
 function webglOK(){try{const c=document.createElement('canvas');return!!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false}}
 function setView(v){
  if(v==='3d'&&!G.ready){
@@ -931,7 +937,14 @@ function setView(v){
  view=v==='3d'?'3d':'2d';try{localStorage.setItem(KVIEW,view)}catch(_){}
  $('#game3').style.display=view==='3d'?'block':'none';$('#viewBtn').textContent=view==='3d'?'2D':'3D';
  $('#v2d').setAttribute('aria-pressed',view==='2d');$('#v3d').setAttribute('aria-pressed',view==='3d')}
-$('#viewBtn').addEventListener('click',()=>setView(view==='3d'?'2d':'3d'));
+$('#viewBtn').addEventListener('click',()=>{if(G.ego)setEgo(false);setView(view==='3d'?'2d':'3d')});
+function setEgo(on){if(on&&view!=='3d'){setView('3d');const w=()=>{if(view==='3d'&&G.ready)setEgo(true);else if(G.loading)setTimeout(w,300)};setTimeout(w,300);return}
+ G.ego=!!on;if(on){G.yaw=P.face;G.pitch=-.08;toast(matchMedia('(pointer:fine)').matches?'Ego-Perspektive: Klick ins Bild, dann schaust du mit der Maus. W/S/A/D laufen, Esc gibt die Maus frei, V zurück.':'Ego-Perspektive: Mit einem Finger wischen zum Umschauen, tippen zum Hinlaufen.',5500)}else if(document.pointerLockElement)document.exitPointerLock();
+ document.body.classList.toggle('ego',G.ego);$('#egoBtn').textContent=G.ego?'Normal (V)':'Ego (V)'}
+$('#egoBtn').addEventListener('click',()=>setEgo(!G.ego));
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||blocked())return;if(e.code==='KeyV')setEgo(!G.ego)});
+addEventListener('mousemove',e=>{if(G.ego&&document.pointerLockElement===cv){G.yaw+=e.movementX*.0026;G.pitch=clamp(G.pitch-e.movementY*.0022,-1.2,1.0)}});
+let egoDrag=null;
 $('#v2d').addEventListener('click',()=>setView('2d'));$('#v3d').addEventListener('click',()=>setView('3d'));
 function zoom3(f){G.dist=clamp(G.dist*f,190,950)}
 cv.addEventListener('wheel',e=>{if(view!=='3d')return;e.preventDefault();zoom3(e.deltaY>0?1.1:1/1.1)},{passive:false});
@@ -1017,9 +1030,17 @@ function init3D(T){
  plane(MILL.x,MILL.y,MILL.w,MILL.h,lam(tex('#c2a874',41,'gravel',[2,3])),.2);
 
  /* --- Deko: Gras, Büsche, Steine, Waldrand --- */
- const dr=rng(99);
+ const dr=rng(99),tmpC0=new T.Color();let grassN=null,placeGrassN=()=>{};
  {const bl=[];for(let k=0;k<4;k++){const g=new T.PlaneGeometry(1.2,5,1,2);g.translate(0,2.5,0);const p=g.attributes.position;for(let i=0;i<p.count;i++)if(p.getY(i)>4.9)p.setX(i,0);g.rotateY(k*.8);g.rotateZ((dr()-.5)*.5);g.translate((dr()-.5)*2,0,(dr()-.5)*2);const pg=paint(g,'#7aa548',.3,true),nn=pg.attributes.normal;for(let i=0;i<nn.count;i++)nn.setXYZ(i,0,1,0);bl.push(pg)}
   const gg=merge(bl),n=mob?4000:10000,im=new T.InstancedMesh(gg,grassM,n);let c=0;
+  {const NG=mob?2500:7000,TL=560,base=[],gm=new T.InstancedMesh(gg,grassM,NG);for(let i=0;i<NG;i++)base.push([dr()*TL,dr()*TL,dr()*TAU,.6+dr()*1.2,dr()]);gm.frustumCulled=false;gm.receiveShadow=true;gm.visible=false;S.add(gm);grassN=gm;let lx=1e9,lz=1e9;
+   const gc=[0,0,0,0].map(()=>new T.Color()),zc=ZONES.map(z=>col(z[4])),oc=OUT.map(o=>col(o.col));
+   placeGrassN=()=>{if(Math.abs(P.x-lx)<12&&Math.abs(P.y-lz)<12)return;lx=P.x;lz=P.y;const ox=P.x-TL/2,oz=P.y-TL/2;
+    for(let i=0;i<NG;i++){const b=base[i];const x=ox+((b[0]-ox)%TL+TL)%TL,z=oz+((b[1]-oz)%TL+TL)%TL;const rg=regAt(x,z);const B=rg?OUT[rg-1]:null;
+     const bad=rg?(x<B.x0||x>B.x1||z<B.y0||z>B.y1||Math.abs(z-B.y0-1000)<44||inRect(x,z,B.d)):(x<330||z<0||z>WH||Math.abs(z-1000)<44||inRect(x,z,MILL)||DEPOTS.some(d=>inRect(x,z,d)));
+     m4.compose(v3.set(x,0,z),q.setFromAxisAngle(Y,b[2]),s3.setScalar(bad?0:b[3]));gm.setMatrixAt(i,m4);
+     const zi=rg?-1:ZONES.findIndex(q2=>x>=q2[0]&&x<q2[1]);tmpC0.copy(rg?oc[rg-1]:zi<0?zc[0]:zc[zi]).multiplyScalar(1.05+b[4]*.35);gm.setColorAt(i,tmpC0)}
+    gm.instanceMatrix.needsUpdate=true;if(gm.instanceColor)gm.instanceColor.needsUpdate=true}}
   for(let i=0;i<n*3&&c<n;i++){const x=dr()*WW,z=dr()*WH;if(Math.abs(z-1000)<44||inRect(x,z,MILL))continue;const zi=ZONES.findIndex(q=>x>=q[0]&&x<q[1]);
    m4.compose(v3.set(x,0,z),q.setFromAxisAngle(Y,dr()*TAU),s3.setScalar(.7+dr()*1.1));im.setMatrixAt(c,m4);const cc=col(zi<0?'#9bc060':ZONES[zi][4]).multiplyScalar(1.05+dr()*.35);im.setColorAt(c,cc);c++}
   im.count=c;im.receiveShadow=true;S.add(im)}
@@ -1152,10 +1173,13 @@ function init3D(T){
   if(innerWidth!==lastW||innerHeight!==lastH){lastW=innerWidth;lastH=innerHeight;ren.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
   const k=1-Math.exp(-dt*7);G.cx+=(P.x-G.cx)*k;G.cz+=(P.y-G.cz)*k;
   const d=G.dist*(innerWidth<innerHeight?1.25:1),sx=shake>0&&!RM?(Math.random()-.5)*5:0,sy=shake>0&&!RM?(Math.random()-.5)*5:0;
-  cam.position.set(G.cx+sx,d*.8+sy,G.cz+d*.62);cam.lookAt(G.cx,8,G.cz);
+  const ego=G.ego;if(ego){G.cx=P.x;G.cz=P.y;const eh=M.cart>=4?26:M.cart===3?22:15.5,bob=P.mv&&M.cart<3&&!RM?Math.sin(P.walk*2)*.5:0;cam.position.set(P.x+sx*.3,eh+bob+sy*.3,P.y);cam.lookAt(P.x+Math.cos(G.yaw)*Math.cos(G.pitch)*50,eh+bob+Math.sin(G.pitch)*50,P.y+Math.sin(G.yaw)*Math.cos(G.pitch)*50)}
+  else cam.position.set(G.cx+sx,d*.8+sy,G.cz+d*.62),cam.lookAt(G.cx,8,G.cz);
+  {const fv=ego?72:45,nr=ego?1:4;if(cam.fov!==fv||cam.near!==nr){cam.fov=fv;cam.near=nr;cam.updateProjectionMatrix()}}
+  grassN.visible=ego;if(ego)placeGrassN();
   /* Licht und Himmel */
   const sv=sunVal(),day=clamp(sv*1.6+.45,0,1),dusk=clamp(1-Math.abs(sv+.05)*3.2,0,1),storm=W.ev.k===2?1:W.ev.k===1?.4:0,sa=((W.time/DAY)%1)*TAU;
-  skyC.copy(NIGHT).lerp(DAYC,day).lerp(DUSK,dusk*.55).lerp(STORM,storm*.6*day+storm*.1);S.background.copy(skyC);S.fog.color.copy(skyC);S.fog.near=d*1.1;S.fog.far=d*(storm?2.6:4.2);
+  skyC.copy(NIGHT).lerp(DAYC,day).lerp(DUSK,dusk*.55).lerp(STORM,storm*.6*day+storm*.1);S.background.copy(skyC);S.fog.color.copy(skyC);if(G.ego){S.fog.near=120;S.fog.far=storm?520:1100}else{S.fog.near=d*1.1;S.fog.far=d*(storm?2.6:4.2)}
   sun.position.set(G.cx+Math.sin(sa)*520+160,140+520*Math.max(.15,Math.abs(sv)),G.cz-260+Math.cos(sa)*160);sun.target.position.set(G.cx,0,G.cz);
   sun.color.copy(MOON).lerp(SUNC,day).lerp(SUND,dusk*.6);sun.intensity=(.35+2.6*day)*(1-storm*.55);
   hemi.intensity=(.28+.85*day)*(1-storm*.3);hemi.color.copy(skyC).lerp(WHITE,.4);
@@ -1163,7 +1187,7 @@ function init3D(T){
   ren.toneMappingExposure=1+li*.25;grassM.color.setScalar(.25+.75*day*(1-storm*.35)+li*.15);
   /* Bäume */
   const wind=RM?0:(W.ev.k===2?.06:.012),bk=W.bk.join(',');
-  const ct=[0,0,0,0],cs=[0,0,0,0],RR=d*4.4,bkS=new Set(W.bk);let cp=0;
+  const ct=[0,0,0,0],cs=[0,0,0,0],RR=G.ego?1150:d*4.4,bkS=new Set(W.bk);let cp=0;
   for(const t of gridBox(G.cx-RR,G.cz-RR*.95,G.cx+RR,G.cz+RR*.95)){const ti=t.t;if(Math.abs(t.x-G.cx)>RR||Math.abs(t.y-G.cz)>RR*.95)continue;
    if(t.state===3){m4.compose(v3.set(t.x,0,t.y),q.setFromAxisAngle(Y,t.ph),s3.set(15,.9,12));IMP.setMatrixAt(cp++,m4);continue}
    if(t.state===2){m4.compose(v3.set(t.x,0,t.y),q.identity(),s3.set(TR[ti]*t.sc,3+ti,TR[ti]*t.sc));IMS[ti].setMatrixAt(cs[ti]++,m4);continue}
@@ -1182,7 +1206,7 @@ function init3D(T){
   blade.rotation.y=RM?0:tm*8;depG.forEach((o,i)=>{o.g.visible=i<W.up.dep||i>=DEPOTS.length;o.u.visible=i>=W.up.dep&&i<DEPOTS.length});
   /* Figuren */
   for(const a of AV.values())a.seen=0;
-  pose('me',{x:P.x,y:P.y,face:P.face,swing:P.swing,stun:P.stun>0,cart:M.cart,tl:M.tool,ld:Math.min(1,load()/cap()),mv:P.mv,walk:P.walk},'#ff6a13','#2c5aa0',tm);
+  pose('me',{x:P.x,y:P.y,face:P.face,swing:P.swing,stun:P.stun>0,cart:M.cart,tl:M.tool,ld:Math.min(1,load()/cap()),mv:P.mv,walk:P.walk},'#ff6a13','#2c5aa0',tm);{const a=AV.get('me');if(a)a.g.visible=!G.ego}
   for(const[id,o]of others)pose('o'+id+o.col,o,o.col,'#3d4a56',tm);
   gdView.forEach((w,i)=>pose('g'+i,{x:w.x,y:w.y,face:w.face,swing:w.wk,stun:0,cart:0,tl:-1,ld:0,mv:w.mv,walk:tm*9+i+3},'#b06bd6','#4a7a3a',tm));
   ljView.forEach((w,i)=>pose('l'+i,{x:w.x,y:w.y,face:w.face,swing:w.sw,stun:0,cart:0,tl:1,ld:0,mv:w.mv,walk:tm*9+i},'#ffb03a','#8a5a2b',tm));
@@ -1338,7 +1362,7 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||blocked())return;c
 addEventListener('keydown',e=>{if(e.code==='KeyT'&&$('#tp').classList.contains('on')&&e.target.tagName!=='INPUT'){e.preventDefault();e.stopPropagation();$('#tp').classList.remove('on')}},true);
 
 loadWorld();
-if(location.hash==='#dbg')window.__hz={P,trees,get W(){return W},get M(){return M},setView,GA,LJ};
+if(location.hash==='#dbg')window.__hz={P,trees,get W(){return W},get M(){return M},setView,GA,LJ,G};
 let last=performance.now();
 /* --- Controller --- */
 const GP={ax:0,ay:0,a:0,on:false,prev:[],rep:0};
@@ -1382,6 +1406,7 @@ function pollPad(){const pads=navigator.getGamepads?navigator.getGamepads():[];l
   let ax=lx,ay=ly;const dpad=(dr?1:0)-(dl?1:0),dpy=(dd?1:0)-(du?1:0);
   if(plantHere&&!lx&&!ly){if(hit(14))plant(0);if(hit(12))plant(1);if(hit(15))plant(2);if(hit(13))plant(3)}
   else{ax+=dpad;ay+=dpy}
+  {let rx=g.axes[2]||0,ry=g.axes[3]||0;if(Math.hypot(rx,ry)<.2)rx=ry=0;if(G.ego){G.yaw+=rx*.05;G.pitch=clamp(G.pitch-ry*.035,-1.2,1)}if(hit(10)||hit(11))setEgo(!G.ego)}
   GP.ax=clamp(ax,-1,1);GP.ay=clamp(ay,-1,1);GP.a=b(0)||b(7)?1:0;if(GP.ax||GP.ay)target=null;
   if(hit(2)&&sellHere){openPanel();setTimeout(()=>padMove(1),30)}
   if(hit(3))$('#mini').classList.toggle('big');
