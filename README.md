@@ -12,7 +12,7 @@ Das ganze Spiel steckt in einer Datei: `index.html`. Einfach im Browser öffnen 
 ## Auf dem Server (Caddy)
 
 ```bash
-sudo git clone https://github.com/warstatmax-cmyk/holzfaeller-gmbh.git /var/www/holzfaeller
+sudo git clone https://github.com/w4rst4t/holzfaeller-gmbh.git /var/www/holzfaeller
 ```
 
 Caddyfile:

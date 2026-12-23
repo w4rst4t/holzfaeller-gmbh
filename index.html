@@ -360,8 +360,8 @@ function fellAngle(t,fx,fy){if(fx==null||!isFinite(fx))return Math.random()*TAU;
  const away=Math.atan2(t.y-fy,t.x-fx);if(Math.random()<.12)return away+Math.PI*(.45+Math.random()*1.1)*(Math.random()<.5?1:-1);return away+(Math.random()-.5)*.8}
 function applyDmg(t,d,tier,mine,fx,fy){if(!t||t.state!==0||t.t>tier)return;t.hp-=d;t.shake=.15;if(t.hp<=0){const a=fellAngle(t,fx,fy);startFall(t,a);
   if(mine){myFell(t);const aw=Math.atan2(t.y-fy,t.x-fx),df=Math.abs(Math.atan2(Math.sin(a-aw),Math.cos(a-aw)));if(df>1.2)toast('Achtung, der Baum dreht sich!',1800)}}}
-function worldLand(t){W.felled.push(t.id);const T=TYPES[t.t],g=fallGeom(t);
- W.logs.push({i:W.logSeq++,x:clamp((t.x+g.ex)/2,20,WW-20),y:clamp((t.y+g.ey)/2,20,WH-20),t:t.t,fm:T.fm,a:t.ang});
+function worldLand(t){W.felled.push(t.id);const T=TYPES[t.t],g=fallGeom(t),B=regB(t.o|0);
+ W.logs.push({i:W.logSeq++,x:clamp((t.x+g.ex)/2,B.x0+20,B.x1-20),y:clamp((t.y+g.ey)/2,B.y0+20,B.y1-20),t:t.t,fm:T.fm,a:t.ang});
  if(W.logs.length>60)W.logs.splice(0,W.logs.length-60);
  const bi=W.bk.indexOf(t.id);if(bi>=0){W.bk.splice(bi,1);W.money+=40;floatTxt(t.x,t.y-40,'+40 € Forstamt','#ffd23f')}
  if(!W.done&&trees.every(x=>x.state>=2||!isOpen(x)))W.done=true}
@@ -675,7 +675,7 @@ function setTarget(e){let w,best=null,bd=1e9;
  if(view==='3d'&&G.ready){w=G.pick(e);if(!w)return;best=w.tree}
  else{w=toWorld(e);for(const t of trees)if(t.state===0){const T=TYPES[t.t];const d=Math.hypot(w.x-t.x,w.y-(t.y-T.crown*.6));if(d<T.crown&&d<bd){bd=d;best=t}}}
  if(best){const T=TYPES[best.t],dx=P.x-best.x,dy=P.y-best.y,d=Math.hypot(dx,dy)||1;target={x:best.x+dx/d*(T.trunk+14),y:best.y+dy/d*(T.trunk+14)}}
- else target={x:clamp(w.x,12,WW-12),y:clamp(w.y,12,WH-12)}}
+ else{const B=regB(regAt(P.x,P.y));target={x:clamp(w.x,B.x0+12,B.x1-12),y:clamp(w.y,B.y0+12,B.y1-12)}}}
 cv.addEventListener('pointerdown',e=>{if(blocked()||PTR.size>=2)return;if(G.ego&&view==='3d'){if(e.pointerType==='mouse'){if(document.pointerLockElement!==cv)try{cv.requestPointerLock()}catch(_){}return}egoDrag={x:e.clientX,y:e.clientY,t:performance.now(),m:0};return}pressing=true;setTarget(e);try{cv.setPointerCapture(e.pointerId)}catch(_){} });
 cv.addEventListener('pointermove',e=>{if(egoDrag&&G.ego){const dx=e.clientX-egoDrag.x,dy=e.clientY-egoDrag.y;egoDrag.m+=Math.abs(dx)+Math.abs(dy);egoDrag.x=e.clientX;egoDrag.y=e.clientY;G.yaw+=dx*.006;G.pitch=clamp(G.pitch-dy*.005,-1.2,1);return}if(pressing&&PTR.size<2)setTarget(e)});
 cv.addEventListener('pointerup',e=>{if(egoDrag){if(egoDrag.m<12&&performance.now()-egoDrag.t<400)setTarget(e);egoDrag=null}});

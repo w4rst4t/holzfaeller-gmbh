@@ -7,7 +7,7 @@ setInterval(()=>{const now=Date.now();for(const[k,r]of ROOMS){for(const[id,p]of 
 http.createServer((req,res)=>{
  if(req.method==='OPTIONS')return send(res,204,{});
  const m=/^\/relay\/(ping|([a-z0-9-]{3,40})\/([a-z0-9]{4,40}))\/?$/i.exec(req.url.split('?')[0]);
- if(!m){if(req.method!=='GET')return send(res,404,{err:'not found'});const fs=require('fs'),path=require('path');let f=decodeURIComponent(req.url.split('?')[0]);if(f.endsWith('/'))f+='index.html';const fp=path.join(__dirname,path.normalize(f).replace(/^(\.\.[\/\\])+/,''));
+ if(!m){if(req.method!=='GET')return send(res,404,{err:'not found'});const fs=require('fs'),path=require('path');let f;try{f=decodeURIComponent(req.url.split('?')[0])}catch(_){return send(res,400,{err:'url'})}if(f.includes('\0'))return send(res,400,{err:'url'});if(f.endsWith('/'))f+='index.html';const fp=path.join(__dirname,path.normalize(f).replace(/^(\.\.[\/\\])+/,''));
   if(!fp.startsWith(__dirname)||/\/\.|relay\.js$/.test(fp))return send(res,404,{err:'not found'});
   return fs.readFile(fp,(e,d)=>{if(e)return send(res,404,{err:'not found'});const ty={'.html':'text/html; charset=utf-8','.png':'image/png','.js':'text/javascript','.md':'text/plain; charset=utf-8'}[path.extname(fp)]||'application/octet-stream';res.writeHead(200,{'Content-Type':ty});res.end(d)})}
  if(m[1]==='ping')return send(res,200,{ok:1,rooms:ROOMS.size});
