@@ -602,7 +602,7 @@ async function peerTransport(c,host){
    t.peers=()=>performance.now()-(t.rx||0)>2500?[]:Object.entries(t.all).map(([k,v])=>({id:k,blob:v,me:k===t.id}));}})}
 const CHAT={mine:[],seq:0,seen:{},log:[]};
 function chatAdd(name,txt,col){const el=document.createElement('div'),b=document.createElement('b');b.textContent=name+':';b.style.color=col||'#ffd27a';el.append(b,document.createTextNode(txt));$('#chatLog').appendChild(el);CHAT.log.push(el);while(CHAT.log.length>8)CHAT.log.shift().remove();setTimeout(()=>el.classList.add('old'),12000)}
-function chatOpen(){if(!T)return;$('#chatF').classList.add('on');$('#chatLog').classList.add('open');for(const k in keys)keys[k]=false;setTimeout(()=>$('#chatIn').focus(),0)}
+function chatOpen(){if(!T)return;if(document.pointerLockElement)document.exitPointerLock();$('#chatF').classList.add('on');$('#chatLog').classList.add('open');for(const k in keys)keys[k]=false;setTimeout(()=>$('#chatIn').focus(),0)}
 function chatClose(){$('#chatF').classList.remove('on');$('#chatLog').classList.remove('open');$('#chatIn').blur()}
 $('#chatF').addEventListener('submit',e=>{e.preventDefault();const v=$('#chatIn').value.trim().slice(0,120);$('#chatIn').value='';if(v&&T){CHAT.mine.push([++CHAT.seq,v]);if(CHAT.mine.length>4)CHAT.mine.shift();chatAdd(M.name||'Ich',v,'#ff9a4a');sfx('pick')}chatClose()});
 $('#chatIn').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();chatClose()}e.stopPropagation()});
@@ -704,7 +704,7 @@ function update(dt){
  P.swing=0;P.chopT-=dt;
  if(near&&nd<tool.r&&P.stun<=0&&(!moving||keys.sp||GP.a)){
   if(near.t>tool.t){const need=TOOLS.find(x=>x.t>=near.t);msg(noFuel?`Kein Sprit! Mit der Axt schaffst du keine ${TYPES[near.t].pl}. Tanken im Sägewerk oder Holzlager.`:`${TYPES[near.t].n} ist zu hart. Du brauchst mindestens: ${need.n}`)}
-  else{P.swing=1;const d=tool.d*SHM()*dt;P.face=Math.atan2(near.y-P.y,near.x-P.x);chopAt=performance.now();
+  else{P.swing=1;const d=tool.d*SHM()*dt;P.face=Math.atan2(near.y-P.y,near.x-P.x);if(G.ego&&view==='3d'){let dd=P.face-G.yaw;dd=Math.atan2(Math.sin(dd),Math.cos(dd));G.yaw+=dd*Math.min(1,dt*2.5)}chopAt=performance.now();
    if(noFuel&&noFuelT<=0){noFuelT=12;toast('Kein Sprit! Du arbeitest erstmal mit der Axt weiter. Tanken geht im Sägewerk und auf Abladeplätzen.',3500)}
    if(isHost())applyDmg(near,d,tool.t,true,P.x,P.y);else{if(chop.id!==near.id)chop={id:near.id,d:0};chop.d+=d;near.shake=.12}
    if(tool.f){M.fuel=Math.max(0,M.fuel-tool.f*dt/4);sawOn=true}
@@ -1248,9 +1248,47 @@ function init3D(T){
  const DAYC=col(0x9fc8e6),DUSK=col(0xe9a46c),NIGHT=col(0x0c1530),STORM=col(0x5a6670),SUNC=col(0xfff0d0),SUND=col(0xffa860),MOON=col(0x8fa8ff),skyC=new T.Color(),TOPB=col(0x2f6fc0),tmpC=new T.Color();
  G.cx=P.x;G.cz=P.y;let lastW=0,lastH=0;
 
- G.CRW=CRW;G.TG=TG;G.applyQ=()=>{const hi=GQ!=='lo';for(const b of CRW){const g=TG[b.userData.ti];b.geometry=hi?g.crown:g.lo;b.customDepthMaterial=hi?leafDepth[b.userData.ti]:undefined}
+ G.CRW=CRW;G.TG=TG;/* --- Ego: Hände und Werkzeug im Bild (eigene kleine Szene, wird über die Welt gezeichnet) --- */
+ const VS=new T.Scene(),vcam=new T.PerspectiveCamera(62,1,.02,30),vH=new T.HemisphereLight(0xdfefff,0x4a5a30,1.1),vSun=new T.DirectionalLight(0xfff0d0,2);vSun.position.set(.6,1,.4);VS.add(vH,vSun);
+ const VM={g:new T.Group(),t:0,ph:0,kick:0,lastYaw:0,steer:0};VS.add(VM.g);
+ const vmat=c=>std({color:col(c),roughness:.7}),vmet=c=>std({color:col(c),roughness:.35,metalness:.7});
+ function vb(w,h,d,m,x,y,z,par,rx=0,ry=0,rz=0){const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);par.add(o);return o}
+ function vc(r1,r2,h,m,x,y,z,par,rx=0,ry=0,rz=0,seg=10){const o=new T.Mesh(new T.CylinderGeometry(r1,r2,h,seg),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);par.add(o);return o}
+ const SKIN=vmat('#e0ac85'),GLOVE=vmat('#d9822b'),SLEEVE=vmat('#2c5aa0'),WOOD=std({color:0x9a6a3a,roughness:.8,map:barkTex[1]}),STEEL=vmet('#c9d1d6'),DARK=vmat('#2a2a2a');
+ function hand(par,x,y,z,rx,ry,rz,ns){const h=new T.Group();h.position.set(x,y,z);h.rotation.set(rx,ry,rz);par.add(h);vb(.085,.06,.11,GLOVE,0,0,0,h);vb(.07,.05,.05,GLOVE,0,-.005,-.075,h);vb(.03,.035,.06,GLOVE,-.05,.005,-.03,h,0,.5,0);
+   if(!ns)vc(.03,.038,.3,SLEEVE,0,-.07,.19,h,Math.PI/2-.45);return h}
+ const vt=[0,1,2,3,4].map(()=>{const g=new T.Group();g.visible=false;VM.g.add(g);return g});
+ // Handsäge: Griff + Blatt mit Zähnen
+ {const g=vt[0];hand(g,0,0,0,0,0,0);vb(.035,.11,.13,WOOD,0,.02,-.03,g);const bl=vb(.004,.11,.62,STEEL,0,-.01,-.4,g);bl.scale.set(1,1,1);
+  for(let i=0;i<22;i++)vb(.005,.018,.02,STEEL,0,-.07,-.12-i*.027,g,Math.PI/4)}
+ // Axt: Stiel, Kopf, zwei Hände
+ {const g=vt[1],st=new T.Group();g.add(st);vc(.018,.022,.85,WOOD,0,.3,0,st);vb(.03,.13,.2,STEEL,0,.7,-.07,st);vb(.012,.16,.05,STEEL,0,.7,-.19,st);hand(st,0,.02,0,-Math.PI/2,0,0,1);hand(st,0,.3,0,-Math.PI/2,0,0,1).position.x=-.01;VM.axe=st}
+ // Kettensägen (orange / hell): Motorblock, Schwert, Kette, Bügelgriff
+ const chainTex=cTex(64,8,(g,w,h)=>{g.fillStyle='#222';g.fillRect(0,0,w,h);g.fillStyle='#bbb';for(let x=0;x<w;x+=8)g.fillRect(x,1,4,h-2)},8,1);
+ for(const[i,c]of[[2,'#ff6a13'],[3,'#ece6d2']]){const g=vt[i],B=vmat(c);vb(.13,.13,.24,B,0,0,0,g);vb(.1,.05,.12,DARK,0,.08,.04,g);vb(.04,.04,.12,DARK,0,.05,.18,g);
+  const hoop=new T.Mesh(new T.TorusGeometry(.09,.012,6,16,Math.PI),DARK);hoop.position.set(0,.06,-.07);hoop.rotation.set(0,Math.PI/2,0);g.add(hoop);
+  vb(.012,.06,.62,STEEL,0,-.02,-.42,g);const ch=vb(.016,.07,.64,std({map:chainTex,color:0xffffff,roughness:.5}),0,-.02,-.42,g);g.userData.chain=chainTex;
+  hand(g,.02,.02,.2,0,0,0);hand(g,-.11,.1,-.07,-.3,0,.9)}
+ // Harvester: Kranarm mit Fällkopf
+ {const g=vt[4],Y2=vmat('#f2b705');vb(.14,.14,2.4,Y2,0,0,-1.2,g);vb(.1,.1,1.4,Y2,0,-.3,-2.5,g,.5);vb(.5,.55,.4,vmat('#3a3a3a'),0,-.75,-3.1,g);VM.hv=g}
+ // Lenkrad für Traktor/LKW
+ const wheelG=new T.Group();VM.g.add(wheelG);{const w=new T.Mesh(new T.TorusGeometry(.17,.018,8,28),DARK);wheelG.add(w);vb(.34,.025,.02,DARK,0,0,0,wheelG);vb(.025,.17,.02,DARK,0,-.085,0,wheelG);
+  vb(1.4,.3,.5,vmat('#2f3a30'),0,-.22,-.25,VM.g).userData.dash=1;hand(wheelG,.16,0,.02,0,0,0,1);hand(wheelG,-.16,0,.02,0,0,0,1)}
+ G.VM=VM;G.vt=vt;VM.wheel=wheelG;VM.dash=VM.g.children[VM.g.children.length-1];
+ function drawVM(dt,tm){vcam.aspect=cam.aspect;vcam.updateProjectionMatrix();vH.intensity=hemi.intensity*1.2+.25;vSun.intensity=sun.intensity*.8;vSun.color.copy(sun.color);
+  const veh=M.cart>=3,sw=!!(P.swing&&!P.stun),tl=M.tool,mv=P.mv;VM.ph+=dt*(mv?9:0);const bobX=Math.sin(VM.ph)*.012,bobY=-Math.abs(Math.cos(VM.ph))*.012;
+  const dy=G.yaw-VM.lastYaw;VM.lastYaw=G.yaw;VM.steer+=((clamp(dy*12,-1,1))-VM.steer)*Math.min(1,dt*6);
+  VM.wheel.visible=VM.dash.visible=veh&&!sw;VM.wheel.position.set(0,-.36,-.42);VM.wheel.rotation.set(-1.0,0,-VM.steer*1.6);VM.dash.position.set(0,-.62,-.6);
+  vt.forEach((g,i)=>g.visible=!!(i===tl&&(!veh||sw)));const g=vt[tl];if(!g)return;
+  VM.t=sw?VM.t+dt:Math.max(0,VM.t-dt*3);const k=sw?1:0;
+  if(tl===0){g.position.set(.12+bobX,-.19+bobY+Math.sin(tm*12)*.02*k,-.5+Math.sin(tm*12)*.15*k);g.rotation.set(-.1-.2*k,.12,-.1)}
+  else if(tl===1){g.scale.setScalar(1.2);g.position.set(.24+bobX,-.55+bobY,-.6);let a=-.45;if(sw){const p=(tm*1.6)%1;a=p<.55?-.6+.95*(p/.55)**.7:p<.68?.35-1.75*((p-.55)/.13):-1.4+.8*((p-.68)/.32)}VM.axe.rotation.set(a,0,.3-.15*k);}
+  else if(tl<4){g.position.set(.1+bobX+(sw?(Math.random()-.5)*.006:0),-.24+bobY+(sw?(Math.random()-.5)*.006:0)-.03*k,-.58-.05*k);g.rotation.set(.12-.2*k,.45,0);if(g.userData.chain)g.userData.chain.offset.x-=dt*(sw?14:.4)}
+  else{g.position.set(.55,-.55,-.4);g.rotation.set(.05+Math.sin(tm*1.2)*.05+(sw?Math.sin(tm*20)*.01:0),-.15+Math.sin(tm*.7)*.08,0)}
+  ren.autoClear=false;ren.clearDepth();ren.render(VS,vcam);ren.autoClear=true}
+ G.applyQ=()=>{const hi=GQ!=='lo';for(const b of CRW){const g=TG[b.userData.ti];b.geometry=hi?g.crown:g.lo;b.customDepthMaterial=hi?leafDepth[b.userData.ti]:undefined}
   ren.setPixelRatio(Math.min(devicePixelRatio||1,hi?(mob?1.5:2):1));ren.setSize(innerWidth,innerHeight,false);{const ms=hi?(mob?1024:2048):1024;if(sun.shadow.mapSize.x!==ms){sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}}G.hi=hi};G.applyQ();
- draw3D=function(dt){lgG.visible=!!W.up.lg;if(W.up.lg){const cap=LGCAP[W.up.lg];lgS.forEach((b,i)=>{const hh=W.sto[i]?Math.max(1,W.sto[i]/cap*4*20):.01;b.scale.y=hh;b.position.y=hh/2})}fences.forEach((g,i)=>g.visible=(W.up.ar|0)<=i);
+ draw3D=function(dt){if(document.pointerLockElement&&(blocked()||!G.ego||$('#chatF').classList.contains('on')||document.querySelector('dialog[open],.modal.on')))document.exitPointerLock();lgG.visible=!!W.up.lg;if(W.up.lg){const cap=LGCAP[W.up.lg];lgS.forEach((b,i)=>{const hh=W.sto[i]?Math.max(1,W.sto[i]/cap*4*20):.01;b.scale.y=hh;b.position.y=hh/2})}fences.forEach((g,i)=>g.visible=(W.up.ar|0)<=i);
   const tm=performance.now()/1000;WIND.value=RM?0:tm;
   if(innerWidth!==lastW||innerHeight!==lastH){lastW=innerWidth;lastH=innerHeight;ren.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
   const k=1-Math.exp(-dt*7);G.cx+=(P.x-G.cx)*k;G.cz+=(P.y-G.cz)*k;
@@ -1300,7 +1338,7 @@ function init3D(T){
    for(const p of parts){if(p.z==null)continue;const c=pcol(p.col);if(p.dust){if(b>=400)continue;da[b*3]=p.x;da[b*3+1]=p.z+3;da[b*3+2]=p.gy;const f=clamp(p.life,0,1);dc[b*3]=c.r*f;dc[b*3+1]=c.g*f;dc[b*3+2]=c.b*f;b++}
     else{if(a>=700)continue;pa[a*3]=p.x;pa[a*3+1]=p.z+.5;pa[a*3+2]=p.gy;ca[a*3]=c.r;ca[a*3+1]=c.g;ca[a*3+2]=c.b;a++}}
    PCh.geometry.setDrawRange(0,a);PDu.geometry.setDrawRange(0,b);PCh.geometry.attributes.position.needsUpdate=PCh.geometry.attributes.color.needsUpdate=true;PDu.geometry.attributes.position.needsUpdate=PDu.geometry.attributes.color.needsUpdate=true}
-  ren.render(S,cam);
+  ren.render(S,cam);if(G.ego)drawVM(dt,tm);
   /* Überlagerung */
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);const D=dpr;
   ctx.textAlign='center';
@@ -1414,7 +1452,7 @@ function firmHTML(){
 function renderPanel(){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
  $('#pTitle').textContent=!sellHere||inMill?'Sägewerk':sellHere.n;
  $('#pBody').innerHTML=tab==='jobs'?jobsHTML():tab==='shop'?shopHTML():tab==='emp'?empHTML():firmHTML()}
-function openPanel(t){if(t)tab=t;panelOpen=true;for(const k in keys)keys[k]=false;target=null;$('#mill').classList.add('on');panelKey='';hud()}
+function openPanel(t){if(t)tab=t;panelOpen=true;if(document.pointerLockElement)document.exitPointerLock();for(const k in keys)keys[k]=false;target=null;$('#mill').classList.add('on');panelKey='';hud()}
 function closePanel(){panelOpen=false;resetArm=false;$('#mill').classList.remove('on')}
 $('#mill').addEventListener('click',e=>{
  if(e.target.id==='mill'){closePanel();return}
